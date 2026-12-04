@@ -171,21 +171,34 @@ class DreoProvider:
         return state
 
     @staticmethod
-    def _speed_range(d: dict) -> tuple[int, int]:
-        r = ((d.get("config") or {}).get("fan_entity_config") or {}).get("speed_range")
-        if isinstance(r, (list, tuple)) and len(r) >= 2:
-            try:
-                return int(r[0]), int(r[1])
-            except (TypeError, ValueError):
-                pass
-        return DEFAULT_SPEED_RANGE
+    def _speed_range(d: dict, state: dict | None = None) -> tuple[int, int]:
+        """The model's speed levels. Dreo's device list carries them as config.speed_range (e.g. [1, 4] for
+        the small DR-HAF001S, [1, 12] for tower fans); newer models nest them under config.fan_entity_config."""
+        conf = d.get("config") or {}
+        for r in (conf.get("speed_range"), (conf.get("fan_entity_config") or {}).get("speed_range")):
+            if isinstance(r, (list, tuple)) and len(r) >= 2:
+                try:
+                    lo, hi = int(r[0]), int(r[1])
+                    if hi > lo:
+                        return lo, hi
+                except (TypeError, ValueError):
+                    pass
+        # Unknown model: assume the default, but never less than the speed the fan reports.
+        speed = (state or {}).get("speed")
+        hi = max(DEFAULT_SPEED_RANGE[1], int(speed) if isinstance(speed, (int, float)) else 0)
+        return DEFAULT_SPEED_RANGE[0], hi
+
+    @staticmethod
+    def _power_key(state: dict) -> str:
+        """Older fans report/accept power as `poweron`, newer ones as `power_switch`."""
+        return "power_switch" if "power_switch" in state else "poweron"
 
     def _describe(self, sn: str, state: dict | None) -> dict:
         d = self.devices.get(sn, {})
         state = state or {}
-        lo, hi = self._speed_range(d)
+        lo, hi = self._speed_range(d, state)
         online = bool(state.get("connected", False))
-        on = bool(state.get("power_switch", False)) and online
+        on = bool(state.get(self._power_key(state), False)) and online
         speed = state.get("speed")
         return {
             "id": f"dreo:{sn}",
@@ -202,7 +215,8 @@ class DreoProvider:
             "oscillating": bool(state["oscillate"]) if "oscillate" in state else None,
             "capabilities": {
                 "dimmable": False, "color": False, "color_temp": False, "color_temp_range": None, "rename": False,
-                "speed": "speed" in state or "fan_entity_config" in (d.get("config") or {}),
+                "speed": "speed" in state or "speed_range" in (d.get("config") or {})
+                         or "fan_entity_config" in (d.get("config") or {}),
                 "speed_range": [lo, hi],
                 "oscillate": "oscillate" in state,
             },
@@ -249,21 +263,22 @@ class DreoProvider:
         state = await self._state(sn, max_age=0 if cmd.get("toggle") else STATUS_MAX_AGE)
         if not state.get("connected", False):
             raise DeviceError(f"{name} is offline (unplugged or off Wi-Fi?)", status=503)
+        power = self._power_key(state)
         desired: dict = {}
         if cmd.get("toggle"):
-            desired["power_switch"] = not bool(state.get("power_switch"))
+            desired[power] = not bool(state.get(power))
         if cmd.get("on") is not None:
-            desired["power_switch"] = bool(cmd["on"])
-        if desired.get("power_switch") is not False:
+            desired[power] = bool(cmd["on"])
+        if desired.get(power) is not False:
             if cmd.get("speed") not in (None, ""):
-                lo, hi = self._speed_range(d)
+                lo, hi = self._speed_range(d, state)
                 desired["speed"] = max(lo, min(hi, int(math.ceil(float(cmd["speed"])))))
             if cmd.get("oscillate") is not None:
                 if "oscillate" not in state:
                     raise DeviceError(f"{name} does not oscillate")
                 desired["oscillate"] = bool(cmd["oscillate"])
-            if ("speed" in desired or "oscillate" in desired) and not state.get("power_switch"):
-                desired["power_switch"] = True  # settings only stick while the fan runs
+            if ("speed" in desired or "oscillate" in desired) and not state.get(power):
+                desired[power] = True  # settings only stick while the fan runs
         if desired:
             try:
                 await self._api("POST", "/api/device/control", body={"devicesn": sn, "desired": desired})
