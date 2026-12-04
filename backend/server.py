@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""HomeControl backend: a tiny HTTP API over Philips Hue, TP-Link Kasa and Tuya / Smart Life.
+"""HomeControl backend: a tiny HTTP API over Philips Hue, TP-Link Kasa, Tuya / Smart Life and Dreo.
 
   python server.py [--host 127.0.0.1] [--port 8790] [--config ../config.json] [--env ../.env]
 
 Reads integration settings from config.json (`integrations` section, written by the app) and
 secrets from .env (KASA_USERNAME, KASA_PASSWORD, HUE_USERNAME, TUYA_ACCESS_ID, TUYA_ACCESS_SECRET,
-TUYA_REGION, optional HOMECONTROL_TOKEN). Tuya device keys live in tuya_devices.json next to config.json.
+TUYA_REGION, DREO_USERNAME, DREO_PASSWORD, optional HOMECONTROL_TOKEN). Tuya device keys live in tuya_devices.json next to config.json.
 Both files are re-read automatically when they change.
 
 API (JSON everywhere):
   GET  /health                      service info, no auth needed
   GET  /devices                     all devices from all integrations (+ per-integration errors)
   GET  /devices/{id}                one device
-  POST /devices/{id}                {on?, toggle?, brightness? 0-100, color? "#rrggbb", color_temp? K, name?}
-  POST /run                         {mode: "parallel"|"sequential", delay_ms?, steps: [{device_id, action: on|off|toggle, brightness?, color?, color_temp?}]}
+  POST /devices/{id}                {on?, toggle?, brightness? 0-100, color? "#rrggbb", color_temp? K, speed? level, oscillate?, name?}
+  POST /run                         {mode: "parallel"|"sequential", delay_ms?, steps: [{device_id, action: on|off|toggle, brightness?, color?, color_temp?, speed?, oscillate?}]}
   GET  /integrations/hue/test       ping the bridge
   POST /integrations/hue/pair       {bridge_ip?} one pairing attempt (press the link button first)
   GET  /integrations/kasa/test      rediscover Kasa devices
   GET  /integrations/tuya/test      rediscover Tuya / Smart Life devices (Eightree etc.)
   POST /integrations/tuya/refresh   fetch device local keys from Tuya's cloud (needs TUYA_* in .env)
+  GET  /integrations/dreo/test      log in to Dreo's cloud and list fans (needs DREO_* in .env)
   POST /reload                      force re-reading config/.env
   POST /shutdown                    stop the server (loopback only)
 """
@@ -36,6 +37,7 @@ from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).parent))
 import hue as hue_mod  # noqa: E402
+from dreo_provider import DreoProvider  # noqa: E402
 from errors import DeviceError, ProviderError  # noqa: E402
 from hue import HueProvider  # noqa: E402
 from kasa_provider import KasaProvider  # noqa: E402
@@ -83,6 +85,7 @@ class Backend:
         self.hue: HueProvider | None = None
         self.kasa: KasaProvider | None = None
         self.tuya: TuyaProvider | None = None
+        self.dreo: DreoProvider | None = None
         self._stamp = None
         self._sig: dict = {}
         self.env: dict = {}
@@ -104,15 +107,16 @@ class Backend:
             self.config = json.loads(self.config_path.read_text()) if self.config_path.exists() else {}
         except json.JSONDecodeError as e:
             log.error("config.json is not valid JSON (%s); keeping previous settings", e)
-        self.env = {**{k: v for k, v in os.environ.items() if k.startswith(("KASA_", "HUE_", "TUYA_", "HOMECONTROL_"))},
+        self.env = {**{k: v for k, v in os.environ.items() if k.startswith(("KASA_", "HUE_", "TUYA_", "DREO_", "HOMECONTROL_"))},
                     **read_env(self.env_path)}
         integ = self.config.get("integrations", {})
-        h, k, t = integ.get("hue", {}), integ.get("kasa", {}), integ.get("tuya", {})
+        h, k, t, dr = integ.get("hue", {}), integ.get("kasa", {}), integ.get("tuya", {}), integ.get("dreo", {})
         hue_sig = (h.get("enabled", True), h.get("bridgeIP", ""), self.env.get("HUE_USERNAME", ""))
         kasa_sig = (k.get("enabled", True), self.env.get("KASA_USERNAME", ""), self.env.get("KASA_PASSWORD", ""),
                     int(k.get("discoveryTimeout", 5)))
         tuya_sig = (t.get("enabled", True), int(t.get("discoveryTimeout", 8)), self.env.get("TUYA_ACCESS_ID", ""),
                     self.env.get("TUYA_ACCESS_SECRET", ""), self.env.get("TUYA_REGION", ""))
+        dreo_sig = (dr.get("enabled", True), self.env.get("DREO_USERNAME", ""), self.env.get("DREO_PASSWORD", ""))
         if hue_sig != self._sig.get("hue"):
             self._sig["hue"] = hue_sig
             self.hue = HueProvider(hue_sig[1], hue_sig[2], self.session) if hue_sig[0] else None
@@ -137,6 +141,10 @@ class Backend:
                 if self.tuya.has_keys:
                     self.tuya.kick_discovery()
             log.info("tuya provider: %s", "enabled" if tuya_sig[0] else "disabled")
+        if dreo_sig != self._sig.get("dreo"):
+            self._sig["dreo"] = dreo_sig
+            self.dreo = DreoProvider(dreo_sig[1], dreo_sig[2], self.session) if dreo_sig[0] else None
+            log.info("dreo provider: %s", "enabled" if dreo_sig[0] else "disabled")
 
     @property
     def token(self) -> str:
@@ -144,13 +152,13 @@ class Backend:
 
     def provider_for(self, dev_id: str):
         prefix = dev_id.split(":", 1)[0]
-        p = {"hue": self.hue, "kasa": self.kasa, "tuya": self.tuya}.get(prefix)
+        p = {"hue": self.hue, "kasa": self.kasa, "tuya": self.tuya, "dreo": self.dreo}.get(prefix)
         if p is None:
             raise DeviceError(f"No enabled integration for {dev_id}", status=404)
         return p
 
     async def devices(self) -> tuple[list, dict]:
-        provs = [p for p in (self.hue, self.kasa, self.tuya) if p]
+        provs = [p for p in (self.hue, self.kasa, self.tuya, self.dreo) if p]
         res = await asyncio.gather(*(p.list() for p in provs), return_exceptions=True)
         devices, errors = [], {}
         for p, r in zip(provs, res):
@@ -164,6 +172,8 @@ class Backend:
             errors["kasa"] = self.kasa.last_error
         if self.tuya and self.tuya.last_error and "tuya" not in errors:
             errors["tuya"] = self.tuya.last_error
+        if self.dreo and self.dreo.last_error and "dreo" not in errors:
+            errors["dreo"] = self.dreo.last_error
         devices.sort(key=lambda d: (d["name"] or "").lower())
         return devices, errors
 
@@ -178,7 +188,7 @@ def step_to_cmd(step: dict) -> dict:
     if action == "toggle":
         return {"toggle": True}
     cmd = {"on": True}
-    for k in ("brightness", "color", "color_temp"):
+    for k in ("brightness", "color", "color_temp", "speed", "oscillate"):
         if step.get(k) not in (None, ""):
             cmd[k] = step[k]
     return cmd
@@ -230,6 +240,8 @@ async def health(request):
             "kasa": {"enabled": be.kasa is not None, "has_credentials": bool(be.kasa and be.kasa.has_credentials)},
             "tuya": {"enabled": be.tuya is not None, "configured": bool(be.tuya and be.tuya.has_keys),
                      "has_credentials": bool(be.tuya and be.tuya.has_credentials)},
+            "dreo": {"enabled": be.dreo is not None, "configured": bool(be.dreo and be.dreo.has_credentials),
+                     "has_credentials": bool(be.dreo and be.dreo.has_credentials)},
         },
     })
 
@@ -334,6 +346,14 @@ async def tuya_refresh(request):
     if not be.tuya:
         return err("Tuya integration is disabled", 503)
     return web.json_response(await be.tuya.refresh_keys())
+
+
+@routes.get("/integrations/dreo/test")
+async def dreo_test(request):
+    be: Backend = request.app["backend"]
+    if not be.dreo:
+        return err("Dreo integration is disabled", 503)
+    return web.json_response(await be.dreo.test())
 
 
 @routes.post("/reload")

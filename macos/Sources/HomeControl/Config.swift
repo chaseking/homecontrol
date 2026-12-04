@@ -28,7 +28,7 @@ enum StepAction: String, Codable, CaseIterable, Identifiable {
 
 struct PresetStep: Codable, Identifiable, Equatable, Hashable {
     var id = UUID()
-    /// Persistent hardware-based id from the backend (`hue:<uniqueid>` / `kasa:<deviceId>` / `tuya:<gwId>`).
+    /// Persistent hardware-based id from the backend (`hue:<uniqueid>` / `kasa:<deviceId>` / `tuya:<gwId>` / `dreo:<deviceSn>`).
     var deviceId: String
     /// Last known display name — only used when the device is not currently visible.
     var deviceName: String
@@ -39,6 +39,10 @@ struct PresetStep: Codable, Identifiable, Equatable, Hashable {
     var color: String?
     /// kelvin, only applied for `.on` (ignored if color is set)
     var colorTemp: Int?
+    /// fan speed level, only applied for `.on`
+    var speed: Int?
+    /// fan oscillation, only applied for `.on`
+    var oscillate: Bool?
 }
 
 extension PresetStep {
@@ -51,6 +55,29 @@ extension PresetStep {
         brightness = try? c.decodeIfPresent(Int.self, forKey: .brightness)
         color = try? c.decodeIfPresent(String.self, forKey: .color)
         colorTemp = try? c.decodeIfPresent(Int.self, forKey: .colorTemp)
+        speed = try? c.decodeIfPresent(Int.self, forKey: .speed)
+        oscillate = try? c.decodeIfPresent(Bool.self, forKey: .oscillate)
+        // 0.2.0 and older offered Apple's system red (#ff3b30) as the red swatch; Hue bulbs show it pinkish.
+        if color?.lowercased() == "#ff3b30" { color = "#ff0000" }
+    }
+}
+
+extension PresetStep {
+    /// Copies the device's live state into this step: on/off, and the brightness, color or white temperature
+    /// (or fan speed / oscillation) it is set to right now.
+    mutating func snap(to d: Device) {
+        deviceName = d.name
+        action = d.on ? .on : .off
+        brightness = d.capabilities.dimmable ? d.brightness : nil
+        if d.capabilities.colorTemp, let k = d.colorTemp {
+            colorTemp = k; color = nil
+        } else if d.capabilities.color, let c = d.color {
+            color = c; colorTemp = nil
+        } else {
+            color = nil; colorTemp = nil
+        }
+        speed = d.capabilities.hasSpeed ? d.speed : nil
+        oscillate = d.capabilities.canOscillate ? d.oscillating : nil
     }
 }
 
@@ -101,10 +128,14 @@ struct AppConfig: Codable, Equatable {
         var enabled = true
         var discoveryTimeout = 8
     }
+    struct Dreo: Codable, Equatable {
+        var enabled = true
+    }
     struct Integrations: Codable, Equatable {
         var hue = Hue()
         var kasa = Kasa()
         var tuya = Tuya()
+        var dreo = Dreo()
     }
 
     var version = 1

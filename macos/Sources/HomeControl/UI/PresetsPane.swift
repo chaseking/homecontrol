@@ -113,6 +113,7 @@ struct PresetEditor: View {
     @Binding var preset: Preset
     let onDelete: () -> Void
     @State private var confirmDelete = false
+    @State private var snapping = false
 
     var body: some View {
         ScrollView {
@@ -151,6 +152,11 @@ struct PresetEditor: View {
                     HStack {
                         Text("Steps").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 4)
                         Spacer()
+                        if !preset.steps.isEmpty {
+                            Button { snapAll() } label: { Label(snapping ? "Snapping…" : "Snap All to Current", systemImage: "eyedropper") }
+                                .buttonStyle(.borderless).disabled(snapping)
+                                .help("Set every step to what its device is doing right now: on/off, brightness, color, temperature, fan speed.")
+                        }
                         addMenu
                     }
                     if preset.steps.isEmpty {
@@ -228,6 +234,17 @@ struct PresetEditor: View {
         .menuStyle(.borderlessButton).fixedSize()
     }
 
+    private func snapAll() {
+        snapping = true
+        Task {
+            await model.refresh()
+            for i in preset.steps.indices {
+                if let d = model.device(preset.steps[i].deviceId), d.online { preset.steps[i].snap(to: d) }
+            }
+            snapping = false
+        }
+    }
+
     private func add(_ d: Device) {
         preset.steps.append(PresetStep(deviceId: d.id, deviceName: d.name, action: .on))
     }
@@ -248,6 +265,7 @@ struct StepRow: View {
     let move: (Int) -> Void
     let remove: () -> Void
     @State private var hover = false
+    @State private var snapping = false
 
     var body: some View {
         let device = model.device(step.deviceId)
@@ -260,6 +278,9 @@ struct StepRow: View {
                 Picker("", selection: $step.action) { ForEach(StepAction.allCases) { Text($0.label).tag($0) } }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                 HStack(spacing: 2) {
+                    Button { snap() } label: { Image(systemName: snapping ? "ellipsis" : "eyedropper") }
+                        .disabled(device?.online != true || snapping)
+                        .help("Snap to current state: copy this device's on/off, brightness, color and temperature (or fan speed) as it is right now")
                     Button { move(-1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0)
                     Button { move(1) } label: { Image(systemName: "chevron.down") }.disabled(index == count - 1)
                     Button(action: remove) { Image(systemName: "trash") }.help("Remove step")
@@ -267,12 +288,21 @@ struct StepRow: View {
                 .buttonStyle(.borderless).font(.system(size: 11))
                 .opacity(hover ? 1 : 0.35)
             }
-            if step.action == .on, let d = device, d.capabilities.dimmable || d.capabilities.color || d.capabilities.colorTemp {
+            if step.action == .on, let d = device, d.isAdjustable {
                 options(d).padding(.leading, 30)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .onHover { hover = $0 }
+    }
+
+    private func snap() {
+        snapping = true
+        Task {
+            await model.refresh()
+            if let d = model.device(step.deviceId), d.online { step.snap(to: d) }
+            snapping = false
+        }
     }
 
     private func deviceMenu(_ device: Device?) -> some View {
@@ -284,6 +314,8 @@ struct StepRow: View {
                     if !d.capabilities.dimmable { step.brightness = nil }
                     if !d.capabilities.color { step.color = nil }
                     if !d.capabilities.colorTemp { step.colorTemp = nil }
+                    if !d.capabilities.hasSpeed { step.speed = nil }
+                    if !d.capabilities.canOscillate { step.oscillate = nil }
                 }
             }
         } label: {
@@ -312,6 +344,31 @@ struct StepRow: View {
                     if let b = step.brightness {
                         Slider(value: Binding(get: { Double(b) }, set: { step.brightness = Int($0) }), in: 1...100).controlSize(.small)
                         Text("\(b)%").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).frame(width: 36, alignment: .trailing)
+                    }
+                }
+            }
+            if d.capabilities.hasSpeed {
+                HStack(spacing: 10) {
+                    Toggle("Speed", isOn: Binding(get: { step.speed != nil }, set: {
+                        step.speed = $0 ? min(max(d.speed ?? d.speedRange.lowerBound, d.speedRange.lowerBound), d.speedRange.upperBound) : nil
+                    }))
+                        .toggleStyle(.checkbox).frame(width: 110, alignment: .leading)
+                    if let s = step.speed {
+                        Slider(value: Binding(get: { Double(s) }, set: { step.speed = Int($0.rounded()) }),
+                               in: Double(d.speedRange.lowerBound)...Double(d.speedRange.upperBound), step: 1).controlSize(.small)
+                        Text("\(s) of \(d.speedRange.upperBound)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                    }
+                }
+            }
+            if d.capabilities.canOscillate {
+                HStack(spacing: 10) {
+                    Toggle("Oscillation", isOn: Binding(get: { step.oscillate != nil }, set: { step.oscillate = $0 ? (d.oscillating ?? true) : nil }))
+                        .toggleStyle(.checkbox).frame(width: 110, alignment: .leading)
+                    if let o = step.oscillate {
+                        Picker("", selection: Binding(get: { o }, set: { step.oscillate = $0 })) {
+                            Text("On").tag(true); Text("Off").tag(false)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
                     }
                 }
             }

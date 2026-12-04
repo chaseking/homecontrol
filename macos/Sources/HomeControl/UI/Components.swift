@@ -26,14 +26,15 @@ extension Color {
 }
 
 extension Device {
-    /// Tint used for icons/tiles: the bulb's color when on, warm yellow for plugs.
+    /// Tint used for icons/tiles: the bulb's color when on, teal for fans, warm yellow for plugs.
     var tint: Color {
         guard on, online else { return .secondary }
+        if kind == "fan" { return .teal }
         return Color(hex: color) ?? Color(red: 1.0, green: 0.78, blue: 0.35)
     }
 }
 
-let swatches = ["#ffffff", "#ffb46b", "#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#0a84ff", "#5e5ce6", "#bf5af2", "#ff2d92"]
+let swatches = ["#ffffff", "#ffb46b", "#ff0000", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#0a84ff", "#5e5ce6", "#bf5af2", "#ff2d92"]
 
 // MARK: - Settings building blocks (Claude-settings-like cards)
 

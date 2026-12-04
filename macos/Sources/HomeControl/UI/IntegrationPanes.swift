@@ -267,3 +267,66 @@ struct TuyaPane: View {
         }
     }
 }
+
+// MARK: - Dreo
+
+struct DreoPane: View {
+    @Environment(AppModel.self) private var model
+    @State private var test: (StatusMessage.Kind, String)?
+
+    var body: some View {
+        @Bindable var model = model
+        PaneHeader(title: "Dreo", subtitle: "Dreo tower, pedestal, circulation and ceiling fans, through Dreo's cloud.")
+        RemoteNote()
+
+        Card {
+            Row(title: "Enabled") {
+                Toggle("", isOn: $model.config.integrations.dreo.enabled).toggleStyle(.switch).labelsHidden()
+            }
+            Row(title: "Dreo account", subtitle: credentialSubtitle, divider: false) {
+                HStack {
+                    Button("Reveal") { model.reveal(Paths.env) }
+                    Button("Open .env") { model.openInEditor(Paths.env) }
+                }
+            }
+        }
+
+        Card {
+            Row(title: "Connection", subtitle: "Logs in to Dreo's cloud and lists your fans.", divider: false) {
+                Button("Test Connection") { runTest() }.disabled(test?.0 == .working)
+            }
+        }
+        if let test { StatusMessage(kind: test.0, text: test.1) }
+        if let err = model.providerErrors["dreo"] { StatusMessage(kind: .error, text: err) }
+
+        Card(title: ".env format") {
+            Text("DREO_USERNAME=you@example.com\nDREO_PASSWORD=your-dreo-password")
+                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+        }
+        Text("Use the email and password you sign in to the Dreo app with. Dreo fans have no local control, so commands go through Dreo's cloud and take a second or two; the fan needs Wi-Fi. Speed uses your model's own levels (for example 1–12).")
+            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+    }
+
+    private var credentialSubtitle: String {
+        (model.health?.integrations["dreo"]?.hasCredentials ?? false) ? "Login found in .env." : "Add DREO_USERNAME and DREO_PASSWORD to .env."
+    }
+
+    private func runTest() {
+        test = (.working, "Contacting Dreo…")
+        Task {
+            do {
+                let r = try await model.client.dreoTest()
+                if r.ok {
+                    let names = r.devices.isEmpty ? "No fans on this account." : r.devices.joined(separator: ", ")
+                    test = (.ok, "\(r.onlineCount) of \(r.deviceCount) fans online · \(r.latencyMs) ms\n\(names)" + (r.error.map { "\n\($0)" } ?? ""))
+                } else {
+                    test = (.error, r.error ?? "Couldn't reach Dreo.")
+                }
+                await model.refresh()
+            } catch { test = (.error, error.localizedDescription) }
+        }
+    }
+}

@@ -40,6 +40,7 @@ struct DevicesPane: View {
                     Text("Philips Hue").tag("hue")
                     Text("Kasa").tag("kasa")
                     Text("Smart Life").tag("tuya")
+                    Text("Dreo").tag("dreo")
                 }
                 .labelsHidden().fixedSize()
                 Spacer()
@@ -145,6 +146,7 @@ struct DeviceTile: View {
         guard device.online else { return "\(device.providerLabel) · \(device.kindLabel)" }
         var parts = [device.on ? "On" : "Off"]
         if device.on, device.capabilities.dimmable, let b = device.brightness { parts.append("\(b)%") }
+        if device.on, device.capabilities.hasSpeed, let s = device.speed { parts.append("Speed \(s)") }
         if device.on, device.capabilities.colorTemp, !device.capabilities.color || device.colorTemp != nil, let k = device.colorTemp { parts.append("\(k)K") }
         parts.append(device.providerLabel)
         return parts.joined(separator: " · ")
@@ -159,6 +161,7 @@ struct DeviceDetail: View {
     @State private var brightness: Double = 100
     @State private var kelvin: Double = 2700
     @State private var color: Color = .white
+    @State private var speed: Double = 1
 
     var body: some View {
         if let d = model.device(deviceId) {
@@ -176,7 +179,8 @@ struct DeviceDetail: View {
                         .toggleStyle(.switch).labelsHidden().disabled(!d.online)
                 }
                 if !d.online {
-                    StatusMessage(kind: .error, text: d.provider == "hue" ? "Unreachable — the bulb may be switched off at the wall." : "Offline — not found on the network.")
+                    StatusMessage(kind: .error, text: d.provider == "hue" ? "Unreachable — the bulb may be switched off at the wall."
+                                  : d.provider == "dreo" ? "Offline — Dreo's cloud can't reach this fan (unplugged or off Wi-Fi?)." : "Offline — not found on the network.")
                 }
                 if d.capabilities.dimmable {
                     section("Brightness", trailing: "\(Int(brightness))%") {
@@ -184,6 +188,20 @@ struct DeviceDetail: View {
                             if !editing { send(d, DeviceCommand(brightness: Int(brightness))) { $0.brightness = Int(brightness); $0.on = true } }
                         }
                     }
+                }
+                if d.capabilities.hasSpeed {
+                    section("Speed", trailing: "\(Int(speed)) of \(d.speedRange.upperBound)") {
+                        Slider(value: $speed, in: Double(d.speedRange.lowerBound)...Double(d.speedRange.upperBound), step: 1) { editing in
+                            if !editing { send(d, DeviceCommand(speed: Int(speed))) { $0.speed = Int(speed); $0.on = true } }
+                        }
+                    }
+                }
+                if d.capabilities.canOscillate {
+                    Toggle("Oscillate", isOn: Binding(get: { d.oscillating ?? false }, set: { v in
+                        send(d, DeviceCommand(oscillate: v)) { $0.oscillating = v; $0.on = true }
+                    }))
+                    .toggleStyle(.switch).controlSize(.small).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+                    .disabled(!d.online)
                 }
                 if d.capabilities.colorTemp {
                     section("White temperature") {
@@ -248,6 +266,7 @@ struct DeviceDetail: View {
     private func load(_ d: Device, keepName: Bool = false) {
         if !keepName || name.isEmpty { name = d.name }
         brightness = Double(d.brightness ?? 100)
+        speed = Double(min(max(d.speed ?? d.speedRange.lowerBound, d.speedRange.lowerBound), d.speedRange.upperBound))
         kelvin = min(max(Double(d.colorTemp ?? 2700), d.ctRange.lowerBound), d.ctRange.upperBound)
         if let c = Color(hex: d.color), d.colorTemp == nil { color = c }
     }

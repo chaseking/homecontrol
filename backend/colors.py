@@ -16,32 +16,70 @@ def rgb_to_hex(r: float, g: float, b: float) -> str:
     return "#%02x%02x%02x" % tuple(max(0, min(255, round(c))) for c in (r, g, b))
 
 
-def rgb_to_xy(r: int, g: int, b: int) -> tuple[float, float]:
+# Philips Hue color conversion, as published in Philips' Hue developer docs ("RGB to xy" / "xy to RGB").
+# It uses a wide-gamut RGB (D65) matrix instead of sRGB, so saturated colors land on the bulb's own LED
+# primaries: pure red (#ff0000) becomes xy (0.7006, 0.2993), which is then clamped to the bulb's gamut
+# (its deepest red). The plain sRGB matrix puts red at (0.64, 0.33), inside the gamut, so the bulb mixes
+# in its other LEDs and red comes out pinkish.
+
+# Corners (red, green, blue) of the Hue color gamuts. C is current bulbs/strips, B older bulbs, A Living Colors.
+GAMUTS = {
+    "A": ((0.704, 0.296), (0.2151, 0.7106), (0.138, 0.08)),
+    "B": ((0.675, 0.322), (0.409, 0.518), (0.167, 0.04)),
+    "C": ((0.6915, 0.3083), (0.17, 0.7), (0.1532, 0.0475)),
+}
+
+
+def _closest_on_segment(p, a, b):
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    t = ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)
+    t = max(0.0, min(1.0, t))
+    return (ax + t * dx, ay + t * dy)
+
+
+def clamp_to_gamut(xy: tuple[float, float], gamut) -> tuple[float, float]:
+    """Nearest point inside the triangle `gamut` ((rx, ry), (gx, gy), (bx, by))."""
+    r, g, b = gamut
+
+    def side(p, a, c):
+        return (p[0] - c[0]) * (a[1] - c[1]) - (a[0] - c[0]) * (p[1] - c[1])
+
+    d1, d2, d3 = side(xy, r, g), side(xy, g, b), side(xy, b, r)
+    if not ((d1 < 0 or d2 < 0 or d3 < 0) and (d1 > 0 or d2 > 0 or d3 > 0)):
+        return xy  # inside
+    cands = [_closest_on_segment(xy, r, g), _closest_on_segment(xy, g, b), _closest_on_segment(xy, b, r)]
+    return min(cands, key=lambda c: (c[0] - xy[0]) ** 2 + (c[1] - xy[1]) ** 2)
+
+
+def rgb_to_xy(r: int, g: int, b: int, gamut=None) -> tuple[float, float]:
+    """sRGB 0-255 -> CIE xy for a Hue bulb, clamped to `gamut` (default: gamut C)."""
     def lin(c: float) -> float:
         c /= 255
         return ((c + 0.055) / 1.055) ** 2.4 if c > 0.04045 else c / 12.92
 
     r_, g_, b_ = lin(r), lin(g), lin(b)
-    x = r_ * 0.4124 + g_ * 0.3576 + b_ * 0.1805
-    y = r_ * 0.2126 + g_ * 0.7152 + b_ * 0.0722
-    z = r_ * 0.0193 + g_ * 0.1192 + b_ * 0.9505
+    x = r_ * 0.664511 + g_ * 0.154324 + b_ * 0.162028
+    y = r_ * 0.283881 + g_ * 0.668433 + b_ * 0.047685
+    z = r_ * 0.000088 + g_ * 0.072310 + b_ * 0.986039
     s = x + y + z
     if s == 0:
         return (0.3227, 0.3290)
-    return (round(x / s, 4), round(y / s, 4))
+    xy = clamp_to_gamut((x / s, y / s), gamut or GAMUTS["C"])
+    return (round(xy[0], 4), round(xy[1], 4))
 
 
 def xy_to_hex(x: float, y: float) -> str:
-    """Full-brightness sRGB color for a CIE xy point (used only for UI tinting)."""
+    """Full-brightness sRGB color for a CIE xy point (the inverse of rgb_to_xy, used for UI tinting)."""
     if y <= 0:
         return "#ffffff"
     Y = 1.0
     X = (Y / y) * x
     Z = (Y / y) * (1 - x - y)
     rgb = [
-        X * 3.2406 - Y * 1.5372 - Z * 0.4986,
-        -X * 0.9689 + Y * 1.8758 + Z * 0.0415,
-        X * 0.0557 - Y * 0.2040 + Z * 1.0570,
+        X * 1.656492 - Y * 0.354851 - Z * 0.255038,
+        -X * 0.707196 + Y * 1.655397 + Z * 0.036152,
+        X * 0.051713 - Y * 0.121364 + Z * 1.011530,
     ]
     rgb = [max(0.0, c) for c in rgb]
     m = max(rgb) or 1.0

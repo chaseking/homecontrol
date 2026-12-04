@@ -134,8 +134,9 @@ struct MenuDeviceRow: View {
     let onExpand: () -> Void
     @State private var brightness: Double = 100
     @State private var kelvin: Double = 2700
+    @State private var speed: Double = 1
 
-    private var adjustable: Bool { device.online && (device.capabilities.dimmable || device.capabilities.color || device.capabilities.colorTemp) }
+    private var adjustable: Bool { device.online && device.isAdjustable }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -147,6 +148,8 @@ struct MenuDeviceRow: View {
                         Text("Offline").font(.system(size: 11)).foregroundStyle(.secondary)
                     } else if device.on, let b = device.brightness, device.capabilities.dimmable {
                         Text("\(b)%").font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                    } else if device.on, let s = device.speed, device.capabilities.hasSpeed {
+                        Text("Speed \(s)" + (device.oscillating == true ? " · oscillating" : "")).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
                 Spacer(minLength: 4)
@@ -174,6 +177,7 @@ struct MenuDeviceRow: View {
     private func sync() {
         brightness = Double(device.brightness ?? 100)
         kelvin = Double(device.colorTemp ?? 2700)
+        speed = Double(min(max(device.speed ?? device.speedRange.lowerBound, device.speedRange.lowerBound), device.speedRange.upperBound))
     }
 
     @ViewBuilder private var controls: some View {
@@ -187,6 +191,22 @@ struct MenuDeviceRow: View {
                     .controlSize(.mini)
                     Image(systemName: "sun.max").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
+            }
+            if device.capabilities.hasSpeed {
+                HStack(spacing: 8) {
+                    Image(systemName: "fan").font(.system(size: 10)).foregroundStyle(.secondary)
+                    Slider(value: $speed, in: Double(device.speedRange.lowerBound)...Double(device.speedRange.upperBound), step: 1) { editing in
+                        if !editing { Task { await model.send(device.id, DeviceCommand(speed: Int(speed)), optimistic: { $0.speed = Int(speed); $0.on = true }) } }
+                    }
+                    .controlSize(.mini)
+                    Text("\(Int(speed))").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).frame(width: 18, alignment: .trailing)
+                }
+            }
+            if device.capabilities.canOscillate {
+                Toggle("Oscillate", isOn: Binding(get: { device.oscillating ?? false }, set: { v in
+                    Task { await model.send(device.id, DeviceCommand(oscillate: v), optimistic: { $0.oscillating = v; $0.on = true }) }
+                }))
+                .toggleStyle(.switch).controlSize(.mini).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             if device.capabilities.colorTemp && !device.capabilities.color {
                 TemperatureSlider(kelvin: $kelvin, range: device.ctRange) {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Pane: String, CaseIterable, Identifiable {
-    case devices, presets, hue, kasa, tuya, customize, advanced
+    case devices, presets, hue, kasa, tuya, dreo, customize, advanced
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -10,6 +10,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .hue: return "Philips Hue"
         case .kasa: return "Kasa"
         case .tuya: return "Smart Life"
+        case .dreo: return "Dreo"
         case .customize: return "Customize"
         case .advanced: return "Advanced"
         }
@@ -21,6 +22,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .hue: return "lightbulb"
         case .kasa: return "powerplug"
         case .tuya: return "bolt.horizontal"
+        case .dreo: return "fan"
         case .customize: return "paintbrush"
         case .advanced: return "slider.horizontal.3"
         }
@@ -39,7 +41,7 @@ struct SettingsView: View {
 
     private let groups: [(String?, [Pane])] = [
         (nil, [.devices, .presets]),
-        ("Integrations", [.hue, .kasa, .tuya]),
+        ("Integrations", [.hue, .kasa, .tuya, .dreo]),
         ("App", [.customize, .advanced]),
     ]
 
@@ -89,7 +91,7 @@ struct SettingsView: View {
                     .foregroundStyle(selected ? Color.primary : .secondary)
                 Text(pane.title).font(.system(size: 13, weight: selected ? .medium : .regular))
                 Spacer()
-                if [.hue, .kasa, .tuya].contains(pane), let err = model.providerErrors[pane.rawValue] {
+                if [.hue, .kasa, .tuya, .dreo].contains(pane), let err = model.providerErrors[pane.rawValue] {
                     Image(systemName: "exclamationmark.circle.fill").font(.system(size: 11)).foregroundStyle(.orange).help(err)
                 }
             }
@@ -120,6 +122,7 @@ struct SettingsView: View {
         case .hue: ScrollPane { HuePane() }
         case .kasa: ScrollPane { KasaPane() }
         case .tuya: ScrollPane { TuyaPane() }
+        case .dreo: ScrollPane { DreoPane() }
         case .customize: ScrollPane { CustomizePane() }
         case .advanced: ScrollPane { AdvancedPane() }
         }

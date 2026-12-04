@@ -9,7 +9,7 @@ import time
 
 import aiohttp
 
-from colors import hex_to_rgb, kelvin_to_hex, rgb_to_xy, xy_to_hex
+from colors import GAMUTS, hex_to_rgb, kelvin_to_hex, rgb_to_xy, xy_to_hex
 from errors import DeviceError, ProviderError
 
 
@@ -130,7 +130,9 @@ class HueProvider:
         if cmd.get("color"):
             if not caps["color"]:
                 raise DeviceError(f"{dev['name']} does not support color")
-            state["xy"] = list(rgb_to_xy(*hex_to_rgb(cmd["color"])))
+            ctl = light.get("capabilities", {}).get("control", {})
+            gamut = ctl.get("colorgamut") or GAMUTS.get(ctl.get("colorgamuttype") or "C") or GAMUTS["C"]
+            state["xy"] = list(rgb_to_xy(*hex_to_rgb(cmd["color"]), gamut=gamut))
         elif cmd.get("color_temp"):
             if not caps["color_temp"]:
                 raise DeviceError(f"{dev['name']} does not support color temperature")

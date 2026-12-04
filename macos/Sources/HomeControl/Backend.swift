@@ -4,12 +4,13 @@ import Foundation
 
 /// Integrations the backend can expose, in display order.
 enum Providers {
-    static let all = ["hue", "kasa", "tuya"]
+    static let all = ["hue", "kasa", "tuya", "dreo"]
     static func label(_ provider: String) -> String {
         switch provider {
         case "hue": return "Philips Hue"
         case "kasa": return "Kasa"
         case "tuya": return "Smart Life"
+        case "dreo": return "Dreo"
         default: return provider.capitalized
         }
     }
@@ -21,6 +22,13 @@ struct Capabilities: Codable, Equatable, Hashable {
     var colorTemp = false
     var colorTempRange: [Int]?
     var rename = false
+    /// Fans: speed levels in `speedRange` (e.g. [1, 12]) and oscillation. Optional so older backends still decode.
+    var speed: Bool?
+    var speedRange: [Int]?
+    var oscillate: Bool?
+
+    var hasSpeed: Bool { speed ?? false }
+    var canOscillate: Bool { oscillate ?? false }
 }
 
 struct Device: Codable, Identifiable, Equatable, Hashable {
@@ -34,6 +42,9 @@ struct Device: Codable, Identifiable, Equatable, Hashable {
     var brightness: Int?
     var color: String?
     var colorTemp: Int?
+    /// Fans: current speed level and oscillation.
+    var speed: Int?
+    var oscillating: Bool?
     var capabilities: Capabilities
     var nativeId: String?
 
@@ -46,18 +57,26 @@ struct Device: Codable, Identifiable, Equatable, Hashable {
         }
     }
     var isLight: Bool { ["bulb", "lightstrip", "dimmer"].contains(kind) || capabilities.dimmable }
+    /// Has settings beyond on/off (shown as sliders / pickers).
+    var isAdjustable: Bool { capabilities.dimmable || capabilities.color || capabilities.colorTemp || capabilities.hasSpeed || capabilities.canOscillate }
     var symbol: String {
         switch kind {
         case "bulb": return on ? "lightbulb.fill" : "lightbulb"
         case "lightstrip": return "light.strip.2"
         case "plug", "outlet": return on ? "powerplug.fill" : "powerplug"
         case "switch", "dimmer": return "lightswitch.on"
+        case "fan": return on ? "fan.fill" : "fan"
         default: return "bolt.circle"
         }
     }
     var ctRange: ClosedRange<Double> {
         let r = capabilities.colorTempRange ?? [2200, 6500]
         return Double(r.first ?? 2200)...Double(r.last ?? 6500)
+    }
+    var speedRange: ClosedRange<Int> {
+        let r = capabilities.speedRange ?? [1, 6]
+        let lo = r.first ?? 1, hi = max(r.last ?? 6, lo + 1)
+        return lo...hi
     }
 }
 
@@ -81,6 +100,7 @@ struct HuePair: Codable { var paired: Bool; var message: String }
 struct KasaTest: Codable { var ok: Bool; var hasCredentials: Bool; var latencyMs: Int; var deviceCount: Int; var onlineCount: Int; var devices: [String]; var error: String? }
 
 struct TuyaTest: Codable { var ok: Bool; var hasKeys: Bool; var hasCredentials: Bool; var latencyMs: Int; var deviceCount: Int; var onlineCount: Int; var devices: [String]; var error: String? }
+struct DreoTest: Codable { var ok: Bool; var hasCredentials: Bool; var latencyMs: Int; var deviceCount: Int; var onlineCount: Int; var devices: [String]; var error: String? }
 struct TuyaRefresh: Codable { var ok: Bool; var deviceCount: Int; var devices: [String] }
 
 /// Partial device update sent to POST /devices/{id}. nil fields are omitted.
@@ -90,6 +110,8 @@ struct DeviceCommand: Encodable {
     var brightness: Int?
     var color: String?
     var colorTemp: Int?
+    var speed: Int?
+    var oscillate: Bool?
     var name: String?
 }
 
@@ -170,13 +192,15 @@ struct BackendClient {
     func set(_ id: String, _ cmd: DeviceCommand) async throws -> Device { try await request("POST", "devices/\(id)", body: cmd) }
 
     func run(_ preset: Preset) async throws -> RunResponse {
-        struct Step: Encodable { var id: String; var deviceId: String; var action: String; var brightness: Int?; var color: String?; var colorTemp: Int? }
+        struct Step: Encodable { var id: String; var deviceId: String; var action: String; var brightness: Int?; var color: String?; var colorTemp: Int?; var speed: Int?; var oscillate: Bool? }
         struct Body: Encodable { var mode: String; var delayMs: Int; var steps: [Step] }
         let steps = preset.steps.map { s in
             Step(id: s.id.uuidString, deviceId: s.deviceId, action: s.action.rawValue,
                  brightness: s.action == .on ? s.brightness : nil,
                  color: s.action == .on ? s.color : nil,
-                 colorTemp: s.action == .on && s.color == nil ? s.colorTemp : nil)
+                 colorTemp: s.action == .on && s.color == nil ? s.colorTemp : nil,
+                 speed: s.action == .on ? s.speed : nil,
+                 oscillate: s.action == .on ? s.oscillate : nil)
         }
         let timeout = 30 + Double(preset.steps.count) * (Double(preset.delayMs) / 1000 + 12)
         return try await request("POST", "run", body: Body(mode: preset.mode.rawValue, delayMs: preset.delayMs, steps: steps), timeout: timeout)
@@ -190,6 +214,7 @@ struct BackendClient {
     func kasaTest() async throws -> KasaTest { try await request("GET", "integrations/kasa/test", timeout: 40) }
     func tuyaTest() async throws -> TuyaTest { try await request("GET", "integrations/tuya/test", timeout: 40) }
     func tuyaRefreshKeys() async throws -> TuyaRefresh { try await request("POST", "integrations/tuya/refresh", timeout: 30) }
+    func dreoTest() async throws -> DreoTest { try await request("GET", "integrations/dreo/test", timeout: 40) }
     func reload() async throws { let _: [String: Bool] = try await request("POST", "reload") }
     func shutdown() async { let _: [String: Bool]? = try? await request("POST", "shutdown", timeout: 2) }
 }
