@@ -82,13 +82,29 @@ class KasaProvider:
 
     async def _discover(self):
         t0 = time.monotonic()
+        unsupported: dict[str, str] = {}  # host -> reason
+
+        async def on_unsupported(e: Exception):
+            # python-kasa drops these silently; without this the app just shows "0 devices".
+            host = getattr(e, "host", None) or "?"
+            unsupported[host] = "TPAP" if "TPAP" in str(e) else (str(e) or type(e).__name__)
+            log.warning("unsupported kasa device %s: %s", host, e)
+
         try:
-            found = await Discover.discover(credentials=self.creds, discovery_timeout=self.discovery_timeout)
+            found = await Discover.discover(credentials=self.creds, discovery_timeout=self.discovery_timeout,
+                                            on_unsupported=on_unsupported)
         except Exception as e:
             self.last_error = f"Kasa discovery failed: {e}"
             log.error(self.last_error)
             return
         errors = []
+        tpap = sorted(h for h, why in unsupported.items() if why == "TPAP")
+        if tpap:
+            errors.append(
+                f"{len(tpap)} plug(s) ({', '.join(tpap)}) got a TP-Link firmware update that switched local control "
+                "to TPAP encryption, which python-kasa cannot use yet. In the Kasa app, turn on Third-Party "
+                "Compatibility, then rescan.")
+        errors += [f"{h}: unsupported device ({why})" for h, why in sorted(unsupported.items()) if why != "TPAP"]
 
         async def init(dev: Device):
             try:
