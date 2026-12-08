@@ -12,8 +12,8 @@ API (JSON everywhere):
   GET  /health                      service info, no auth needed
   GET  /devices                     all devices from all integrations (+ per-integration errors)
   GET  /devices/{id}                one device
-  POST /devices/{id}                {on?, toggle?, brightness? 0-100, color? "#rrggbb", color_temp? K, speed? level, oscillate?, name?}
-  POST /run                         {mode: "parallel"|"sequential", delay_ms?, steps: [{device_id, action: on|off|toggle, brightness?, color?, color_temp?, speed?, oscillate?}]}
+  POST /devices/{id}                {on?, toggle?, brightness? 0-100, color? "#rrggbb", color_temp? K, speed? level, oscillate?, mode? (fan mode), name?}
+  POST /run                         {mode: "parallel"|"sequential", delay_ms?, steps: [{device_id, action: on|off|toggle, brightness?, color?, color_temp?, speed?, oscillate?, fan_mode?}]}
   GET  /integrations/hue/test       ping the bridge
   POST /integrations/hue/pair       {bridge_ip?} one pairing attempt (press the link button first)
   GET  /integrations/kasa/test      rediscover Kasa devices
@@ -191,6 +191,9 @@ def step_to_cmd(step: dict) -> dict:
     for k in ("brightness", "color", "color_temp", "speed", "oscillate"):
         if step.get(k) not in (None, ""):
             cmd[k] = step[k]
+    # Steps call it fan_mode, since the /run body's own "mode" means parallel / sequential.
+    if step.get("fan_mode") not in (None, ""):
+        cmd["mode"] = step["fan_mode"]
     return cmd
 
 

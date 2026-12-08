@@ -306,7 +306,7 @@ struct DreoPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
         }
-        Text("Use the email and password you sign in to the Dreo app with. Dreo fans have no local control, so commands go through Dreo's cloud and take a second or two; the fan needs Wi-Fi. Speed uses your model's own levels (for example 1–12).")
+        Text("Use the email and password you sign in to the Dreo app with. Dreo fans have no local control, so commands go through Dreo's cloud and take a second or two; the fan needs Wi-Fi. Speed and mode use your model's own levels and modes (for example 1–12, or Normal / Natural / Sleep / Auto).")
             .font(.system(size: 11.5)).foregroundStyle(.secondary)
     }
 

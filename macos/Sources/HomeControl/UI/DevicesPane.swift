@@ -147,6 +147,7 @@ struct DeviceTile: View {
         var parts = [device.on ? "On" : "Off"]
         if device.on, device.capabilities.dimmable, let b = device.brightness { parts.append("\(b)%") }
         if device.on, device.capabilities.hasSpeed, let s = device.speed { parts.append("Speed \(s)") }
+        if device.on, let m = device.currentMode { parts.append(m) }
         if device.on, device.capabilities.colorTemp, !device.capabilities.color || device.colorTemp != nil, let k = device.colorTemp { parts.append("\(k)K") }
         parts.append(device.providerLabel)
         return parts.joined(separator: " · ")
@@ -194,6 +195,16 @@ struct DeviceDetail: View {
                         Slider(value: $speed, in: Double(d.speedRange.lowerBound)...Double(d.speedRange.upperBound), step: 1) { editing in
                             if !editing { send(d, DeviceCommand(speed: Int(speed))) { $0.speed = Int(speed); $0.on = true } }
                         }
+                    }
+                }
+                if d.capabilities.hasModes {
+                    section("Mode") {
+                        Picker("", selection: Binding(get: { d.currentMode ?? "" }, set: { v in
+                            send(d, DeviceCommand(mode: v)) { $0.mode = v; $0.on = true }
+                        })) {
+                            ForEach(d.modes, id: \.self) { Text($0).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().disabled(!d.online)
                     }
                 }
                 if d.capabilities.canOscillate {

@@ -155,7 +155,7 @@ struct PresetEditor: View {
                         if !preset.steps.isEmpty {
                             Button { snapAll() } label: { Label(snapping ? "Snapping…" : "Snap All to Current", systemImage: "eyedropper") }
                                 .buttonStyle(.borderless).disabled(snapping)
-                                .help("Set every step to what its device is doing right now: on/off, brightness, color, temperature, fan speed.")
+                                .help("Set every step to what its device is doing right now: on/off, brightness, color, temperature, fan speed and mode.")
                         }
                         addMenu
                     }
@@ -280,7 +280,7 @@ struct StepRow: View {
                 HStack(spacing: 2) {
                     Button { snap() } label: { Image(systemName: snapping ? "ellipsis" : "eyedropper") }
                         .disabled(device?.online != true || snapping)
-                        .help("Snap to current state: copy this device's on/off, brightness, color and temperature (or fan speed) as it is right now")
+                        .help("Snap to current state: copy this device's on/off, brightness, color and temperature (or fan speed and mode) as it is right now")
                     Button { move(-1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0)
                     Button { move(1) } label: { Image(systemName: "chevron.down") }.disabled(index == count - 1)
                     Button(action: remove) { Image(systemName: "trash") }.help("Remove step")
@@ -316,6 +316,7 @@ struct StepRow: View {
                     if !d.capabilities.colorTemp { step.colorTemp = nil }
                     if !d.capabilities.hasSpeed { step.speed = nil }
                     if !d.capabilities.canOscillate { step.oscillate = nil }
+                    if let m = step.fanMode, !d.modes.contains(m) { step.fanMode = nil }
                 }
             }
         } label: {
@@ -357,6 +358,19 @@ struct StepRow: View {
                         Slider(value: Binding(get: { Double(s) }, set: { step.speed = Int($0.rounded()) }),
                                in: Double(d.speedRange.lowerBound)...Double(d.speedRange.upperBound), step: 1).controlSize(.small)
                         Text("\(s) of \(d.speedRange.upperBound)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                    }
+                }
+            }
+            if d.capabilities.hasModes {
+                HStack(spacing: 10) {
+                    Toggle("Mode", isOn: Binding(get: { step.fanMode != nil }, set: { step.fanMode = $0 ? (d.currentMode ?? d.modes.first) : nil }))
+                        .toggleStyle(.checkbox).frame(width: 110, alignment: .leading)
+                    if let m = step.fanMode {
+                        Picker("", selection: Binding(get: { m }, set: { step.fanMode = $0 })) {
+                            ForEach(d.modes, id: \.self) { Text($0).tag($0) }
+                            if !d.modes.contains(m) { Text(m).tag(m) }
+                        }
+                        .pickerStyle(.menu).labelsHidden().fixedSize().controlSize(.small)
                     }
                 }
             }

@@ -43,6 +43,8 @@ struct PresetStep: Codable, Identifiable, Equatable, Hashable {
     var speed: Int?
     /// fan oscillation, only applied for `.on`
     var oscillate: Bool?
+    /// fan mode (one of the device's `capabilities.modes`), only applied for `.on`
+    var fanMode: String?
 }
 
 extension PresetStep {
@@ -57,6 +59,7 @@ extension PresetStep {
         colorTemp = try? c.decodeIfPresent(Int.self, forKey: .colorTemp)
         speed = try? c.decodeIfPresent(Int.self, forKey: .speed)
         oscillate = try? c.decodeIfPresent(Bool.self, forKey: .oscillate)
+        fanMode = try? c.decodeIfPresent(String.self, forKey: .fanMode)
         // 0.2.0 and older offered Apple's system red (#ff3b30) as the red swatch; Hue bulbs show it pinkish.
         if color?.lowercased() == "#ff3b30" { color = "#ff0000" }
     }
@@ -64,7 +67,7 @@ extension PresetStep {
 
 extension PresetStep {
     /// Copies the device's live state into this step: on/off, and the brightness, color or white temperature
-    /// (or fan speed / oscillation) it is set to right now.
+    /// (or fan speed / oscillation / mode) it is set to right now.
     mutating func snap(to d: Device) {
         deviceName = d.name
         action = d.on ? .on : .off
@@ -78,6 +81,7 @@ extension PresetStep {
         }
         speed = d.capabilities.hasSpeed ? d.speed : nil
         oscillate = d.capabilities.canOscillate ? d.oscillating : nil
+        fanMode = d.capabilities.hasModes ? d.currentMode : nil
     }
 }
 

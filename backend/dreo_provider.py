@@ -6,7 +6,8 @@ Dreo devices have no local API, so everything goes through Dreo's cloud, the sam
 Home Assistant integration (hass-dreoverse / pydreo-cloud) uses. Credentials are your Dreo app login,
 DREO_USERNAME and DREO_PASSWORD in .env. The password is sent MD5-hashed, as the API requires.
 
-Supported: power, fan speed (the model's own levels, e.g. 1-6 or 1-12) and oscillation where the fan has it.
+Supported: power, fan speed (the model's own levels, e.g. 1-6 or 1-12), oscillation where the fan has it, and
+the model's own modes (config.preset_modes, e.g. Normal / Natural / Sleep / Auto).
 """
 from __future__ import annotations
 
@@ -189,6 +190,16 @@ class DreoProvider:
         return DEFAULT_SPEED_RANGE[0], hi
 
     @staticmethod
+    def _modes(d: dict) -> list[str]:
+        """The model's modes, as the device list gives them: config.preset_modes (e.g. ["Normal", "Natural",
+        "Sleep", "Auto"]), or config.fan_entity_config.preset_modes on newer models. Empty if it has none."""
+        conf = d.get("config") or {}
+        for m in (conf.get("preset_modes"), (conf.get("fan_entity_config") or {}).get("preset_modes")):
+            if isinstance(m, (list, tuple)) and m:
+                return [str(x) for x in m if isinstance(x, (str, int)) and str(x)]
+        return []
+
+    @staticmethod
     def _power_key(state: dict) -> str:
         """Older fans report/accept power as `poweron`, newer ones as `power_switch`."""
         return "power_switch" if "power_switch" in state else "poweron"
@@ -200,6 +211,8 @@ class DreoProvider:
         online = bool(state.get("connected", False))
         on = bool(state.get(self._power_key(state), False)) and online
         speed = state.get("speed")
+        modes = self._modes(d)
+        mode = state.get("mode")
         return {
             "id": f"dreo:{sn}",
             "provider": "dreo",
@@ -213,12 +226,14 @@ class DreoProvider:
             "color_temp": None,
             "speed": int(speed) if isinstance(speed, (int, float)) else None,
             "oscillating": bool(state["oscillate"]) if "oscillate" in state else None,
+            "mode": str(mode) if modes and mode not in (None, "") else None,
             "capabilities": {
                 "dimmable": False, "color": False, "color_temp": False, "color_temp_range": None, "rename": False,
                 "speed": "speed" in state or "speed_range" in (d.get("config") or {})
                          or "fan_entity_config" in (d.get("config") or {}),
                 "speed_range": [lo, hi],
                 "oscillate": "oscillate" in state,
+                "modes": modes or None,
             },
             "native_id": sn,
         }
@@ -277,7 +292,16 @@ class DreoProvider:
                 if "oscillate" not in state:
                     raise DeviceError(f"{name} does not oscillate")
                 desired["oscillate"] = bool(cmd["oscillate"])
-            if ("speed" in desired or "oscillate" in desired) and not state.get(power):
+            if cmd.get("mode") not in (None, ""):
+                modes = self._modes(d)
+                # Match case-insensitively but send the spelling the model uses.
+                mode = next((m for m in modes if m.lower() == str(cmd["mode"]).strip().lower()), None)
+                if not modes:
+                    raise DeviceError(f"{name} has no modes")
+                if mode is None:
+                    raise DeviceError(f"{name} has no mode \"{cmd['mode']}\" (it has {', '.join(modes)})")
+                desired["mode"] = mode
+            if any(k in desired for k in ("speed", "oscillate", "mode")) and not state.get(power):
                 desired[power] = True  # settings only stick while the fan runs
         if desired:
             try:

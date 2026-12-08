@@ -51,8 +51,8 @@ API (all JSON):
 ```
 GET  /health
 GET  /devices                    -> {devices: [...], errors: {hue?, kasa?}}
-POST /devices/{id}               {on?, toggle?, brightness? 0-100, color? "#rrggbb", color_temp? K, speed? level, oscillate?, name?}
-POST /run                        {mode: parallel|sequential, delay_ms, steps: [{device_id, action: on|off|toggle, brightness?, color?, color_temp?, speed?, oscillate?}]}
+POST /devices/{id}               {on?, toggle?, brightness? 0-100, color? "#rrggbb", color_temp? K, speed? level, oscillate?, mode? (fan mode), name?}
+POST /run                        {mode: parallel|sequential, delay_ms, steps: [{device_id, action: on|off|toggle, brightness?, color?, color_temp?, speed?, oscillate?, fan_mode?}]}
 GET  /integrations/hue/test      POST /integrations/hue/pair {bridge_ip}
 GET  /integrations/kasa/test     POST /reload
 GET  /integrations/tuya/test     POST /integrations/tuya/refresh
@@ -72,11 +72,11 @@ Currently supports on/off sockets. Devices that belong to your Tuya account but 
 
 ## Dreo fans
 
-Dreo fans have no local API, so they are controlled through Dreo's cloud (the API Dreo's own Home Assistant integration uses). Put the email and password you use in the Dreo app in `.env` as `DREO_USERNAME` and `DREO_PASSWORD`, then Settings → Dreo → Test Connection. Supported: power, speed (in your model's own levels, e.g. 1–12) and oscillation where the fan has it. Commands take a second or two, and the fan needs Wi-Fi.
+Dreo fans have no local API, so they are controlled through Dreo's cloud (the API Dreo's own Home Assistant integration uses). Put the email and password you use in the Dreo app in `.env` as `DREO_USERNAME` and `DREO_PASSWORD`, then Settings → Dreo → Test Connection. Supported: power, speed (in your model's own levels, e.g. 1–12), oscillation where the fan has it, and the model's own modes (read from the fan, e.g. Normal / Natural / Sleep / Auto). Commands take a second or two, and the fan needs Wi-Fi.
 
 ## Presets
 
-Each step turns a device on, off or toggles it, optionally with brightness, color, white temperature, or fan speed and oscillation. The eyedropper on a step (or **Snap All to Current** above the steps) copies what the device is doing right now into the step, so you can set the room up by hand and then capture it.
+Each step turns a device on, off or toggles it, optionally with brightness, color, white temperature, or fan speed, mode and oscillation. The eyedropper on a step (or **Snap All to Current** above the steps) copies what the device is doing right now into the step, so you can set the room up by hand and then capture it.
 
 Hue colors are converted with Philips' own wide-gamut formula and clamped to each bulb's color gamut, so saturated swatches like red use the bulb's deepest red instead of a pinkish mix.
 

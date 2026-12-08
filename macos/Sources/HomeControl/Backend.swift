@@ -26,9 +26,12 @@ struct Capabilities: Codable, Equatable, Hashable {
     var speed: Bool?
     var speedRange: [Int]?
     var oscillate: Bool?
+    /// Fans: the model's own modes (e.g. Normal, Natural, Sleep, Auto), nil if it has none.
+    var modes: [String]?
 
     var hasSpeed: Bool { speed ?? false }
     var canOscillate: Bool { oscillate ?? false }
+    var hasModes: Bool { !(modes ?? []).isEmpty }
 }
 
 struct Device: Codable, Identifiable, Equatable, Hashable {
@@ -45,6 +48,8 @@ struct Device: Codable, Identifiable, Equatable, Hashable {
     /// Fans: current speed level and oscillation.
     var speed: Int?
     var oscillating: Bool?
+    /// Fans: current mode, one of `capabilities.modes`.
+    var mode: String?
     var capabilities: Capabilities
     var nativeId: String?
 
@@ -58,7 +63,7 @@ struct Device: Codable, Identifiable, Equatable, Hashable {
     }
     var isLight: Bool { ["bulb", "lightstrip", "dimmer"].contains(kind) || capabilities.dimmable }
     /// Has settings beyond on/off (shown as sliders / pickers).
-    var isAdjustable: Bool { capabilities.dimmable || capabilities.color || capabilities.colorTemp || capabilities.hasSpeed || capabilities.canOscillate }
+    var isAdjustable: Bool { capabilities.dimmable || capabilities.color || capabilities.colorTemp || capabilities.hasSpeed || capabilities.canOscillate || capabilities.hasModes }
     var symbol: String {
         switch kind {
         case "bulb": return on ? "lightbulb.fill" : "lightbulb"
@@ -72,6 +77,12 @@ struct Device: Codable, Identifiable, Equatable, Hashable {
     var ctRange: ClosedRange<Double> {
         let r = capabilities.colorTempRange ?? [2200, 6500]
         return Double(r.first ?? 2200)...Double(r.last ?? 6500)
+    }
+    var modes: [String] { capabilities.modes ?? [] }
+    /// The current mode, spelled as in `modes` (so it can select a picker item).
+    var currentMode: String? {
+        guard let m = mode else { return nil }
+        return modes.first { $0.caseInsensitiveCompare(m) == .orderedSame }
     }
     var speedRange: ClosedRange<Int> {
         let r = capabilities.speedRange ?? [1, 6]
@@ -112,6 +123,7 @@ struct DeviceCommand: Encodable {
     var colorTemp: Int?
     var speed: Int?
     var oscillate: Bool?
+    var mode: String?
     var name: String?
 }
 
@@ -192,7 +204,7 @@ struct BackendClient {
     func set(_ id: String, _ cmd: DeviceCommand) async throws -> Device { try await request("POST", "devices/\(id)", body: cmd) }
 
     func run(_ preset: Preset) async throws -> RunResponse {
-        struct Step: Encodable { var id: String; var deviceId: String; var action: String; var brightness: Int?; var color: String?; var colorTemp: Int?; var speed: Int?; var oscillate: Bool? }
+        struct Step: Encodable { var id: String; var deviceId: String; var action: String; var brightness: Int?; var color: String?; var colorTemp: Int?; var speed: Int?; var oscillate: Bool?; var fanMode: String? }
         struct Body: Encodable { var mode: String; var delayMs: Int; var steps: [Step] }
         let steps = preset.steps.map { s in
             Step(id: s.id.uuidString, deviceId: s.deviceId, action: s.action.rawValue,
@@ -200,7 +212,8 @@ struct BackendClient {
                  color: s.action == .on ? s.color : nil,
                  colorTemp: s.action == .on && s.color == nil ? s.colorTemp : nil,
                  speed: s.action == .on ? s.speed : nil,
-                 oscillate: s.action == .on ? s.oscillate : nil)
+                 oscillate: s.action == .on ? s.oscillate : nil,
+                 fanMode: s.action == .on ? s.fanMode : nil)
         }
         let timeout = 30 + Double(preset.steps.count) * (Double(preset.delayMs) / 1000 + 12)
         return try await request("POST", "run", body: Body(mode: preset.mode.rawValue, delayMs: preset.delayMs, steps: steps), timeout: timeout)

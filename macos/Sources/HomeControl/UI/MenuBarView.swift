@@ -149,7 +149,7 @@ struct MenuDeviceRow: View {
                     } else if device.on, let b = device.brightness, device.capabilities.dimmable {
                         Text("\(b)%").font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
                     } else if device.on, let s = device.speed, device.capabilities.hasSpeed {
-                        Text("Speed \(s)" + (device.oscillating == true ? " · oscillating" : "")).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                        Text("Speed \(s)" + (device.currentMode.map { " · \($0)" } ?? "") + (device.oscillating == true ? " · oscillating" : "")).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
                 Spacer(minLength: 4)
@@ -176,7 +176,7 @@ struct MenuDeviceRow: View {
 
     private func sync() {
         brightness = Double(device.brightness ?? 100)
-        kelvin = Double(device.colorTemp ?? 2700)
+        kelvin = min(max(Double(device.colorTemp ?? 2700), device.ctRange.lowerBound), device.ctRange.upperBound)
         speed = Double(min(max(device.speed ?? device.speedRange.lowerBound, device.speedRange.lowerBound), device.speedRange.upperBound))
     }
 
@@ -202,13 +202,21 @@ struct MenuDeviceRow: View {
                     Text("\(Int(speed))").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).frame(width: 18, alignment: .trailing)
                 }
             }
+            if device.capabilities.hasModes {
+                Picker("Mode", selection: Binding(get: { device.currentMode ?? "" }, set: { v in
+                    Task { await model.send(device.id, DeviceCommand(mode: v), optimistic: { $0.mode = v; $0.on = true }) }
+                })) {
+                    ForEach(device.modes, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu).controlSize(.mini).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+            }
             if device.capabilities.canOscillate {
                 Toggle("Oscillate", isOn: Binding(get: { device.oscillating ?? false }, set: { v in
                     Task { await model.send(device.id, DeviceCommand(oscillate: v), optimistic: { $0.oscillating = v; $0.on = true }) }
                 }))
                 .toggleStyle(.switch).controlSize(.mini).font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            if device.capabilities.colorTemp && !device.capabilities.color {
+            if device.capabilities.colorTemp {
                 TemperatureSlider(kelvin: $kelvin, range: device.ctRange) {
                     Task { await model.send(device.id, DeviceCommand(colorTemp: Int(kelvin)), optimistic: { $0.colorTemp = Int(kelvin); $0.color = Color.kelvin(kelvin).hexString; $0.on = true }) }
                 }
@@ -216,7 +224,7 @@ struct MenuDeviceRow: View {
             }
             if device.capabilities.color {
                 SwatchRow(selected: device.color) { hex in
-                    Task { await model.send(device.id, DeviceCommand(color: hex), optimistic: { $0.color = hex; $0.on = true }) }
+                    Task { await model.send(device.id, DeviceCommand(color: hex), optimistic: { $0.color = hex; $0.colorTemp = nil; $0.on = true }) }
                 }
             }
         }
