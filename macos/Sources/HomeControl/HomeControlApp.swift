@@ -46,13 +46,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
-/// Shows the settings window and brings the (normally Dock-less) app to the front.
+/// Shows the settings window on the current Space and brings the (normally Dock-less) app to the front.
+///
+/// Closing a SwiftUI `Window` only orders it out, and the hidden window keeps the Space it was last on, so
+/// reopening it would switch back to that desktop. `.moveToActiveSpace` makes it come to the Space you're on
+/// instead, whether it was closed or still open on another desktop.
 @MainActor
 func showSettings(_ openWindow: OpenWindowAction) {
+    func settingsWindow() -> NSWindow? { NSApp.windows.first { $0.identifier?.rawValue == "settings" } }
+    func bringHere(_ w: NSWindow) {
+        w.collectionBehavior.insert(.moveToActiveSpace)
+        w.collectionBehavior.remove(.canJoinAllSpaces)
+        w.makeKeyAndOrderFront(nil)
+    }
     NSApp.setActivationPolicy(.regular)
+    // An existing window must move here before the app activates, or activation follows it to its old Space.
+    if let w = settingsWindow() { bringHere(w) }
     openWindow(id: "settings")
     NSApp.activate(ignoringOtherApps: true)
     DispatchQueue.main.async {
-        NSApp.windows.first { $0.identifier?.rawValue == "settings" }?.makeKeyAndOrderFront(nil)
+        if let w = settingsWindow() { bringHere(w) }
     }
 }
