@@ -68,3 +68,38 @@ func showSettings(_ openWindow: OpenWindowAction) {
         if let w = settingsWindow() { bringHere(w) }
     }
 }
+
+/// Called when the settings window closes: hide the Dock icon again without switching desktops.
+///
+/// Going back to `.accessory` takes activation away from us, and macOS then activates the app that was in front
+/// before, which may live on another Space (the one Settings was opened on, if the window was dragged here).
+/// So first hand activation to the front-most app with a window on the current Space, then drop the Dock icon.
+@MainActor
+func settingsDidClose() {
+    if let next = frontmostAppOnCurrentSpace() {
+        NSApp.yieldActivation(to: next)
+        next.activate()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        // Settings may have been reopened in the meantime.
+        guard !(NSApp.windows.contains { $0.identifier?.rawValue == "settings" && $0.isVisible }) else { return }
+        NSApp.setActivationPolicy(.accessory)
+    }
+}
+
+/// The app owning the top-most normal window on the current Space (on-screen windows come front to back).
+/// Reading owner and layer needs no screen-recording permission.
+private func frontmostAppOnCurrentSpace() -> NSRunningApplication? {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] else { return nil }
+    let me = ProcessInfo.processInfo.processIdentifier
+    for w in list {
+        guard (w[kCGWindowLayer as String] as? Int) == 0,
+              let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != me,
+              (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+              let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular
+        else { continue }
+        return app
+    }
+    return nil
+}

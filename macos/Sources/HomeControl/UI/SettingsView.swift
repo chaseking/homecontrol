@@ -57,7 +57,7 @@ struct SettingsView: View {
         .onAppear { model.settingsVisible = true; Task { await model.refresh() } }
         .onDisappear {
             model.settingsVisible = false
-            NSApp.setActivationPolicy(.accessory)
+            settingsDidClose()
         }
     }
 
