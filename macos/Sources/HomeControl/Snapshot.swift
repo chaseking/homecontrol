@@ -36,6 +36,12 @@ enum Snapshot {
                 if let d = model.devices.first(where: { $0.capabilities.color }) ?? model.devices.first {
                     await render(DeviceDetail(deviceId: d.id), size: nil, width: 330, dark: dark, to: dir.appendingPathComponent("device-detail-\(suffix).png"))
                 }
+                for fan in model.devices.filter({ $0.capabilities.hasModes }) {
+                    let slug = fan.name.lowercased().replacingOccurrences(of: " ", with: "-")
+                    await render(DeviceDetail(deviceId: fan.id), size: nil, width: 330, dark: dark, to: dir.appendingPathComponent("fan-detail-\(slug)-\(suffix).png"))
+                    await render(MenuDeviceRow(device: fan, expanded: true, onExpand: {}).padding(8), size: nil, width: 320, dark: dark,
+                                 to: dir.appendingPathComponent("fan-menu-row-\(slug)-\(suffix).png"))
+                }
             }
             print("snapshots written to \(dir.path)")
             exit(0)

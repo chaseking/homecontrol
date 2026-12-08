@@ -203,12 +203,9 @@ struct MenuDeviceRow: View {
                 }
             }
             if device.capabilities.hasModes {
-                Picker("Mode", selection: Binding(get: { device.currentMode ?? "" }, set: { v in
+                ModeChips(modes: device.modes, selected: device.on ? device.currentMode : nil, compact: true) { v in
                     Task { await model.send(device.id, DeviceCommand(mode: v), optimistic: { $0.mode = v; $0.on = true }) }
-                })) {
-                    ForEach(device.modes, id: \.self) { Text($0).tag($0) }
                 }
-                .pickerStyle(.menu).controlSize(.mini).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
             }
             if device.capabilities.canOscillate {
                 Toggle("Oscillate", isOn: Binding(get: { device.oscillating ?? false }, set: { v in

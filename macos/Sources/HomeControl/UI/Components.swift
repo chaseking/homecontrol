@@ -244,3 +244,57 @@ struct IconGrid: View {
         .padding(12)
     }
 }
+
+/// SF Symbol for a fan mode, matched by keyword so other brands' and models' modes get a sensible icon too.
+func fanModeSymbol(_ mode: String) -> String {
+    let m = mode.lowercased()
+    let table: [(String, String)] = [
+        ("sleep", "moon.zzz"), ("night", "moon.zzz"),
+        ("natur", "leaf"), ("breeze", "leaf"),
+        ("auto", "thermometer.medium"), ("smart", "thermometer.medium"),
+        ("turbo", "tornado"), ("boost", "tornado"), ("strong", "tornado"), ("max", "tornado"),
+        ("quiet", "speaker.wave.1"), ("silent", "speaker.wave.1"),
+        ("eco", "leaf.arrow.circlepath"),
+        ("reverse", "arrow.uturn.backward"),
+        ("custom", "slider.horizontal.3"),
+        ("normal", "wind"), ("standard", "wind"), ("manual", "wind"),
+    ]
+    return table.first { m.contains($0.0) }?.1 ?? "fan"
+}
+
+/// Fan mode buttons: icon over name, in a grid that wraps to the available width (never wider).
+struct ModeChips: View {
+    let modes: [String]
+    let selected: String?
+    var compact = false
+    var enabled = true
+    let pick: (String) -> Void
+
+    var body: some View {
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 6), count: max(1, min(modes.count, 4)))
+        LazyVGrid(columns: cols, spacing: 6) {
+            ForEach(modes, id: \.self) { mode in
+                let on = mode == selected
+                Button { if !on { pick(mode) } } label: {
+                    VStack(spacing: compact ? 2 : 4) {
+                        Image(systemName: fanModeSymbol(mode)).font(.system(size: compact ? 12 : 15, weight: .medium))
+                            .frame(height: compact ? 14 : 18)
+                        Text(mode).font(.system(size: compact ? 10 : 11, weight: on ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, compact ? 5 : 8)
+                    .foregroundStyle(on ? Color.accentColor : Color.primary.opacity(0.75))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.06)))
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .help(mode)
+            }
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+        .animation(.easeOut(duration: 0.12), value: selected)
+    }
+}

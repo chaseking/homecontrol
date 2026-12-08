@@ -199,12 +199,9 @@ struct DeviceDetail: View {
                 }
                 if d.capabilities.hasModes {
                     section("Mode") {
-                        Picker("", selection: Binding(get: { d.currentMode ?? "" }, set: { v in
+                        ModeChips(modes: d.modes, selected: d.on ? d.currentMode : nil, enabled: d.online) { v in
                             send(d, DeviceCommand(mode: v)) { $0.mode = v; $0.on = true }
-                        })) {
-                            ForEach(d.modes, id: \.self) { Text($0).tag($0) }
                         }
-                        .pickerStyle(.segmented).labelsHidden().disabled(!d.online)
                     }
                 }
                 if d.capabilities.canOscillate {

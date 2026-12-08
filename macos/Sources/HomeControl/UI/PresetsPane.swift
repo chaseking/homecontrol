@@ -367,8 +367,8 @@ struct StepRow: View {
                         .toggleStyle(.checkbox).frame(width: 110, alignment: .leading)
                     if let m = step.fanMode {
                         Picker("", selection: Binding(get: { m }, set: { step.fanMode = $0 })) {
-                            ForEach(d.modes, id: \.self) { Text($0).tag($0) }
-                            if !d.modes.contains(m) { Text(m).tag(m) }
+                            ForEach(d.modes, id: \.self) { Label($0, systemImage: fanModeSymbol($0)).tag($0) }
+                            if !d.modes.contains(m) { Label(m, systemImage: fanModeSymbol(m)).tag(m) }
                         }
                         .pickerStyle(.menu).labelsHidden().fixedSize().controlSize(.small)
                     }

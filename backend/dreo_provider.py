@@ -35,6 +35,9 @@ FAN_TYPES = {"fan", "circulation_fan", "ceiling_fan", "rgblight_ceiling_fan"}
 DEVICE_LIST_MAX_AGE = 600  # s
 STATUS_MAX_AGE = 8  # s; the cloud rate-limits, so don't poll every fan on every refresh
 DEFAULT_SPEED_RANGE = (1, 6)
+# Modes Dreo's cloud lists for some models that the Dreo app doesn't offer (e.g. "Custom" on the DR-HAF001S).
+# Hidden unless the fan is in one right now; they can still be set through the API.
+HIDDEN_MODES = {"custom"}
 
 
 class DreoAuthError(ProviderError):
@@ -211,8 +214,9 @@ class DreoProvider:
         online = bool(state.get("connected", False))
         on = bool(state.get(self._power_key(state), False)) and online
         speed = state.get("speed")
-        modes = self._modes(d)
         mode = state.get("mode")
+        modes = [m for m in self._modes(d)
+                 if m.lower() not in HIDDEN_MODES or m.lower() == str(mode or "").lower()]
         return {
             "id": f"dreo:{sn}",
             "provider": "dreo",
